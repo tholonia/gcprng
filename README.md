@@ -4,7 +4,17 @@ A Python tool for capturing, processing, and analyzing random number generator (
 
 ## Overview
 
-This tool captures network packets from an RNG device, extracts random data payloads, processes them using either modulo or normalization, and saves the results in multiple formats. It includes analysis tools to detect patterns and measure randomness quality.
+This tool captures network packets from a Global Consciousness Project 2.0 (GCP2) RNG device, extracts random data payloads, processes them using either modulo or normalization, and saves the results in multiple formats. It includes analysis tools to detect patterns and measure randomness quality.
+
+### Global Consciousness Project 2.0
+
+This tool is designed to work with RNG devices from the **Global Consciousness Project 2.0** (GCP2), which maintains a global network of random number generators to study collective consciousness effects.
+
+- **GCP2 Website**: [https://gcp2.net](https://gcp2.net)
+- **Data & Results Panel**: [https://gcp2.net/data-results](https://gcp2.net/data-results)
+- **HeartMath GCI Live Data**: [https://www.heartmath.org/gci/gcms/live-data/global-consciousness-project/](https://www.heartmath.org/gci/gcms/live-data/global-consciousness-project/)
+
+The tool is optimized to handle GCP2-specific protocol patterns (e.g., "23 3 3 0/1" headers) and extract high-quality random data from the network packets.
 
 ## Features
 
@@ -159,11 +169,13 @@ rngcap/
 
 ## Protocol Detection
 
-The tool automatically detects and strips common protocol headers:
+The tool automatically detects and strips GCP2-specific protocol headers:
 
-- **"23 3 3 0" pattern**: Detects this 5-byte header and strips it
-- **"/discover/" pattern**: Detects API paths and strips headers
+- **"23 3 3 0/1" pattern**: Detects this GCP2 5-byte header pattern (0x17 0x03 0x03 [flag] [length]) and strips it. Tracks flag values (0 or 1) for statistics.
+- **"/discover/" pattern**: Detects API discovery paths and strips headers
 - **HTTP/UPnP packets**: Automatically filtered out if `FILTER_NON_RANDOM = True`
+
+The tool includes GCP2-specific statistics tracking, showing counts of flag 0 vs flag 1 packets, packet size distributions, and total random bytes extracted.
 
 ## Troubleshooting
 

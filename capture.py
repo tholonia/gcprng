@@ -16,7 +16,8 @@ STRIP_PROTOCOL_HEADER = True  # Strip protocol headers and save only random data
 FILTER_NON_RANDOM = True  # Filter out HTTP/UPnP and other non-random protocol packets
 MIN_RANDOM_DATA_SIZE = 8  # Minimum size of random data to save (filters out very short/incomplete packets)
 MIN_DATA_SIZE_TO_SAVE = 32  # Only save data if random data size >= this (None to save all)
-USE_NORMALIZATION = True  # Use normalization (recommended). Set to False to use modulo instead
+USE_NORMALIZATION = False  # Set to True to use normalization (may cause clustering). Modulo is recommended for GCP2
+USE_XOR_INSTEAD_OF_SUM = False  # If True, XOR all bytes instead of summing (may preserve more randomness)
 # ====================
 
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -218,17 +219,26 @@ def save_payload_data(payload_data, timestamp, random_only=None):
     else:
         data_to_process = payload_data
     
-    # Sum all hex/byte values
-    total_sum = sum(data_to_process)
+    # Extract value using sum or XOR
     data_length = len(data_to_process)
     
-    # Reduce value to 0-255 range
-    if USE_NORMALIZATION:
-        # Use normalization (may preserve more randomness)
-        reduced_value = normalize_sum(total_sum, data_length)
+    if USE_XOR_INSTEAD_OF_SUM:
+        # XOR all bytes (may preserve more randomness than sum)
+        value = 0
+        for byte in data_to_process:
+            value ^= byte
+        reduced_value = value  # XOR result is already 0-255
     else:
-        # Use modulo (wraps around)
-        reduced_value = total_sum % 256
+        # Sum all hex/byte values
+        total_sum = sum(data_to_process)
+        
+        # Reduce value to 0-255 range
+        if USE_NORMALIZATION:
+            # Use normalization (may cause clustering with similar packets)
+            reduced_value = normalize_sum(total_sum, data_length)
+        else:
+            # Use modulo (wraps around, recommended for GCP2)
+            reduced_value = total_sum % 256
     
     # Append hex value to stream file (one value per line)
     hex_stream_filename = OUTPUT_DIR / "rng_stream.hex"
@@ -290,15 +300,23 @@ def handle_packet(pkt):
             print_gcp2_statistics()
             sys.exit(0)
         
-        # Calculate sum and reduced value
-        total_sum = sum(random_data)
-        if USE_NORMALIZATION:
-            reduced_value = normalize_sum(total_sum, len(random_data))
+        # Calculate value using sum or XOR
+        if USE_XOR_INSTEAD_OF_SUM:
+            value = 0
+            for byte in random_data:
+                value ^= byte
+            reduced_value = value
+            value_str = f"XOR: {value}"
         else:
-            reduced_value = total_sum % 256
+            total_sum = sum(random_data)
+            if USE_NORMALIZATION:
+                reduced_value = normalize_sum(total_sum, len(random_data))
+            else:
+                reduced_value = total_sum % 256
+            value_str = f"Sum: {total_sum}"
         
         gcp2_info = f" [GCP2-F{gcp2_flag}]" if is_gcp2 and gcp2_flag is not None else ""
-        print(f"Packet #{packet_counter} | {time_str} | Total: {len(payload)} bytes (Header: {header_len}, Random: {random_len}){gcp2_info} | Sum: {total_sum} → {reduced_value} (0x{reduced_value:02x}) | Saved: {saved_packet_count + 1}/{MAX_PACKETS_TO_SAVE if MAX_PACKETS_TO_SAVE > 0 else '∞'}")
+        print(f"Packet #{packet_counter} | {time_str} | Total: {len(payload)} bytes (Header: {header_len}, Random: {random_len}){gcp2_info} | {value_str} → {reduced_value} (0x{reduced_value:02x}) | Saved: {saved_packet_count + 1}/{MAX_PACKETS_TO_SAVE if MAX_PACKETS_TO_SAVE > 0 else '∞'}")
         # Save random data only
         save_payload_data(payload, timestamp, random_only=random_data)
         saved_packet_count += 1
@@ -318,14 +336,22 @@ def handle_packet(pkt):
             print_gcp2_statistics()
             sys.exit(0)
         
-        # Calculate sum and reduced value
-        total_sum = sum(payload)
-        if USE_NORMALIZATION:
-            reduced_value = normalize_sum(total_sum, len(payload))
+        # Calculate value using sum or XOR
+        if USE_XOR_INSTEAD_OF_SUM:
+            value = 0
+            for byte in payload:
+                value ^= byte
+            reduced_value = value
+            value_str = f"XOR: {value}"
         else:
-            reduced_value = total_sum % 256
+            total_sum = sum(payload)
+            if USE_NORMALIZATION:
+                reduced_value = normalize_sum(total_sum, len(payload))
+            else:
+                reduced_value = total_sum % 256
+            value_str = f"Sum: {total_sum}"
         
-        print(f"Packet #{packet_counter} | {time_str} | {len(payload)} bytes | Sum: {total_sum} → {reduced_value} (0x{reduced_value:02x}) | Saved: {saved_packet_count + 1}/{MAX_PACKETS_TO_SAVE if MAX_PACKETS_TO_SAVE > 0 else '∞'}")
+        print(f"Packet #{packet_counter} | {time_str} | {len(payload)} bytes | {value_str} → {reduced_value} (0x{reduced_value:02x}) | Saved: {saved_packet_count + 1}/{MAX_PACKETS_TO_SAVE if MAX_PACKETS_TO_SAVE > 0 else '∞'}")
         # Save full payload
         save_payload_data(payload, timestamp, random_only=None)
         saved_packet_count += 1
@@ -340,17 +366,21 @@ else:
     filter_str = f"host {RNG_IP} and not arp"
 if STRIP_PROTOCOL_HEADER:
     print(f"[*] Extracting and saving RANDOM DATA ONLY (protocol headers stripped)")
-    if USE_NORMALIZATION:
-        print(f"[*] Summing all hex values per packet, normalizing to 0-255 range")
+    if USE_XOR_INSTEAD_OF_SUM:
+        print(f"[*] XORing all hex values per packet (may preserve more randomness)")
+    elif USE_NORMALIZATION:
+        print(f"[*] Summing all hex values per packet, normalizing to 0-255 range (WARNING: may cause clustering)")
     else:
-        print(f"[*] Summing all hex values per packet, reducing modulo 256")
+        print(f"[*] Summing all hex values per packet, reducing modulo 256 (recommended)")
     print(f"[*] Appending hex values to: rng_stream.hex (one hex value per line)")
     print(f"[*] Appending decimal values to: rng_stream.dec (one decimal value per line)")
 else:
-    if USE_NORMALIZATION:
-        print(f"[*] Summing all hex values per packet, normalizing to 0-255 range")
+    if USE_XOR_INSTEAD_OF_SUM:
+        print(f"[*] XORing all hex values per packet (may preserve more randomness)")
+    elif USE_NORMALIZATION:
+        print(f"[*] Summing all hex values per packet, normalizing to 0-255 range (WARNING: may cause clustering)")
     else:
-        print(f"[*] Summing all hex values per packet, reducing modulo 256")
+        print(f"[*] Summing all hex values per packet, reducing modulo 256 (recommended)")
     print(f"[*] Appending hex values to: rng_stream.hex (one hex value per line)")
     print(f"[*] Appending decimal values to: rng_stream.dec (one decimal value per line)")
 if FILTER_NON_RANDOM:
